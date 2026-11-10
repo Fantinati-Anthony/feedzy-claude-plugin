@@ -1,0 +1,19 @@
+{
+  "name": "feedzy",
+  "owner": {
+    "name": "Feedzy.ai",
+    "url": "https://feedzy.ai"
+  },
+  "metadata": {
+    "description": "Le plugin officiel Feedzy.ai pour Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "feedzy",
+      "source": "./claude-plugin",
+      "description": "Feedzy.ai dans Claude Code : ta file de Feeds, le quota, les vues vivantes et trois sous-agents.",
+      "homepage": "https://feedzy.ai",
+      "license": "MIT"
+    }
+  ]
+}

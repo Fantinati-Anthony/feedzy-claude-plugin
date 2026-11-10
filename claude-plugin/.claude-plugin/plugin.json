@@ -1,0 +1,45 @@
+{
+  "name": "feedzy",
+  "version": "0.2.8",
+  "description": "Feedzy.ai pour Claude Code : apporte le serveur MCP de Feedzy (@feedzy/mcp par npx, en mode pont avec l'extension), relève le quota de ton abonnement Claude (5 h, 7 jours) dans un fichier local que l'extension Feedzy affiche au pied de son panneau, et le montre aussi dans la ligne de Claude Code, lance dans la conversation ouverte ce que tu envoies depuis l'extension (« Envoyer à Claude Code »), apprend à ton agent à montrer des vues vivantes (feedzy_view), montre tout seul les sous-agents et les tâches de la conversation sur le Feed qu'elle traite (et le modèle de chacun), et fournit trois sous-agents — research, build, review — pour donner à chaque étape d'un plan son modèle (Haiku, Sonnet, Opus par défaut). Le quota ne quitte pas ta machine ; la vue des agents part dans le Feed, chiffrée.",
+  "author": {
+    "name": "Feedzy.ai",
+    "url": "https://feedzy.ai"
+  },
+  "homepage": "https://feedzy.ai",
+  "license": "MIT",
+  "userConfig": {
+    "bridge_token": {
+      "type": "string",
+      "title": "Jeton du pont Feedzy",
+      "description": "Le jeton affiché dans l'extension Feedzy, Réglages → MCP (le même des deux côtés). Vide : FEEDZY_BRIDGE_TOKEN de ton environnement. Laisse-le vide en mode dossier.",
+      "sensitive": true,
+      "required": false
+    },
+    "folder": {
+      "type": "directory",
+      "title": "Dossier synchronisé Feedzy (mode dossier)",
+      "description": "Le chemin absolu de ton dossier synchronisé. Rempli, le serveur lit ce dossier au lieu du pont (l'extension n'a pas besoin d'être ouverte). Vide : le pont, ou FEEDZY_FOLDER de ton environnement.",
+      "required": false
+    },
+    "recovery_phrase": {
+      "type": "string",
+      "title": "Phrase de récupération du dossier",
+      "description": "Seulement si ton dossier synchronisé est chiffré. Claude Code la range dans son magasin de secrets. Vide : FEEDZY_RECOVERY_PHRASE de ton environnement.",
+      "sensitive": true,
+      "required": false
+    }
+  },
+  "mcpServers": {
+    "feedzy": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/serveur-mcp.mjs"],
+      "env": {
+        "FEEDZY_BRIDGE": "${FEEDZY_BRIDGE:-1}",
+        "FEEDZY_PLUGIN_BRIDGE_TOKEN": "${user_config.bridge_token}",
+        "FEEDZY_PLUGIN_FOLDER": "${user_config.folder}",
+        "FEEDZY_PLUGIN_RECOVERY_PHRASE": "${user_config.recovery_phrase}"
+      }
+    }
+  }
+}
