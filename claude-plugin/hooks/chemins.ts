@@ -50,3 +50,14 @@ export function joindre(racine: string, ...morceaux: string[]): string {
   const sep = racine.includes('\\') && !racine.includes('/') ? '\\' : '/';
   return racine.replace(/[\\/]+$/, '') + sep + morceaux.join(sep);
 }
+
+/** Un titre comme le CLI le lit (le même pour le nom posé par `/rename` et pour celui que la bande compare) : contrôles retirés, espaces repliés, 200 CODE POINTS au plus. */
+const TITRE_MAX = 200;
+export function titreSur(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const propre = v
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return [...propre].slice(0, TITRE_MAX).join('').trim();
+}

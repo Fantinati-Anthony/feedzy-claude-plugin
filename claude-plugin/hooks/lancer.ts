@@ -28,9 +28,19 @@
 // Une conversation occupée ne s'interrompt pas : le texte d'un plugin part « une fois la conversation au repos », derrière
 // le tour en cours. La soumission n'est donc pas attendue — le battement et le relevé continuent pendant ce temps.
 import type { EngineInterface, On } from 'claude-code';
-import { dossierPersonnel, joindre } from './chemins.ts';
-import { noterLancement } from './fil.ts';
-import { masquer } from './masque.ts';
+import { langueDe } from './agents';
+import { dossierPersonnel, joindre, titreSur } from './chemins';
+import {
+  compterFinDeTour,
+  feedLie,
+  finsDeTourVues,
+  nomEnAttente,
+  nomRetenu,
+  nomTraite,
+  retenirNom,
+} from './feed-lie';
+import { noterLancement } from './fil';
+import { masquer } from './masque';
 
 const RELEVE_MS = 2_000;
 const BATTEMENT_MS = 10_000;
@@ -76,20 +86,12 @@ type Lancement = {
  * LE TITRE D'UNE NEUVE (FZ-276, 4/11/2026 — sa capture de la liste des conversations de Claude Code : presque toutes
  * s'appelaient « /model »). Claude Code nomme une conversation par son titre personnalisé (`custom-title`, celui du crayon
  * de la liste et de `/rename`), sinon par celui qu'il génère, sinon par le dernier ou le premier message — et `/model`, que
- * ce mod lance en premier, en était un. Le lancement porte donc `titre` (« FZ-182 « titre » » pour une tâche numérotée), et
+ * ce mod lance en premier, en était un. Le lancement porte donc `titre` (« FZ-182 · titre » pour une tâche numérotée), et
  * le mod lance `/rename` AVANT `/model` : le CLI écrit le titre dans le journal et le dit à VS Code
  * (`session_title_changed`), qui renomme l'onglet et la ligne de la liste. Une neuve seulement : une conversation déjà
  * ouverte garde le nom qu'on lui a donné. Nettoyé comme le CLI le lit (caractères de contrôle retirés, 200 au plus).
  */
-const TITRE_MAX = 200;
-export function titreSur(v: unknown): string {
-  if (typeof v !== 'string') return '';
-  const propre = v
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return [...propre].slice(0, TITRE_MAX).join('').trim();
-}
+export { titreSur };
 /**
  * L'ÉTIQUETTE DE SON ONGLET dans VS Code : la vue web de Claude Code coupe le titre à 24 caractères suivis de « … » au-delà
  * de 25 (`kHe`, webview/index.js, 2.1.317) — `close_tab` cherche un onglet par cette étiquette exacte.
@@ -418,6 +420,7 @@ async function nommer(
   let pris = true;
   try {
     await $.command.run({ command: 'rename', args: titre });
+    retenirNom(titre, conversation); // la bande dit le même nom (FZ-466)
   } catch {
     pris = false;
   }
@@ -430,6 +433,95 @@ async function nommer(
     // ignore : un nom qu'on ne note pas reste donné
   }
   return pris;
+}
+
+/**
+ * LE NOM DONNÉ AU JOURNAL (`custom-title`, celui du crayon de la liste et de `/rename`) : la DERNIÈRE ligne custom-title du texte.
+ * `null` : aucune ; '' : la dernière est vide (l'humain a effacé son nom) ; un texte : le nom.
+ */
+function dernierNomDonne(texte: string): string | null {
+  const lignes = String(texte || '').split('\n');
+  for (let i = lignes.length - 1; i >= 0; i--) {
+    const l = lignes[i]!;
+    if (!l.includes('"type":"custom-title"')) continue;
+    try {
+      const o = JSON.parse(l) as { type?: unknown; customTitle?: unknown };
+      if (o && o.type === 'custom-title') return titreSur(o.customTitle);
+    } catch {
+      // ignore : une ligne coupée (le début du morceau, une écriture en cours) ne se lit pas
+    }
+  }
+  return null;
+}
+/** Le nom donné dans un texte de journal ('' : aucun, ou vidé). */
+export function nomDonneDansLaFin(texte: string): string {
+  return dernierNomDonne(texte) ?? '';
+}
+
+/**
+ * LE JOURNAL SE LIT PAR LA FIN, MORCEAU PAR MORCEAU, JUSQU'À LA DERNIÈRE custom-title OU LE DÉBUT (relecture de FZ-466, 26/11/2026).
+ * Claude Code ne réécrit la custom-title que par intervalles : mesuré sur 226 journaux, elle est à plus de 64 Ko de la fin
+ * 30 % du temps (écart médian 38 Ko, p90 118 Ko, max 582 Ko) — un seul morceau de 64 Ko aurait pris ce nom pour une absence et
+ * écrasé celui de l'humain. Une absence ne vaut preuve qu'après lecture jusqu'au DÉBUT ; au plafond (4 Mo) sans l'avoir atteint :
+ * on ne sait pas.
+ */
+const MORCEAU_JOURNAL = 64 * 1024;
+const PLAFOND_JOURNAL = 4 * 1024 * 1024;
+
+/**
+ * Le nom donné à la conversation, lu au journal. `null` : on ne sait pas (journal absent ou illisible, plafond atteint avant le
+ * début, lecture qui ne rend pas ce qu'on lui a demandé) — alors on ne touche à rien. '' : le journal est lu en entier, sans nom.
+ */
+async function nomDonneAuJournal($: EngineInterface): Promise<string | null> {
+  try {
+    const { transcriptPath } = await $.session.info();
+    if (!transcriptPath) return null;
+    const { size } = await $.fs.stat(transcriptPath);
+    let fin = size;
+    let suite = ''; // la 1re ligne du morceau d'après, coupée par sa frontière : sa tête est à la queue de celui-ci
+    while (fin > 0 && size - fin < PLAFOND_JOURNAL) {
+      const debut = Math.max(0, fin - MORCEAU_JOURNAL);
+      const lu = String(await $.fs.read(transcriptPath, { offset: debut, length: fin - debut }));
+      if (lu.length > fin - debut) return null; // plus que demandé : la lecture ignore ses options, on ne sait pas
+      const nom = dernierNomDonne(lu + suite);
+      if (nom !== null) return nom;
+      const coupe = lu.indexOf('\n');
+      suite = coupe < 0 ? lu + suite : lu.slice(0, coupe);
+      if (suite.length > MORCEAU_JOURNAL) suite = ''; // une ligne énorme (une sortie d'outil) n'est pas un titre
+      fin = debut;
+    }
+    return fin === 0 ? '' : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * REBAPTISER À LA LIAISON (FZ-466, la suite) : l'agent a lu le Feed-tâche de cette conversation (`feed-lie.ts` en a retenu
+ * « FZ-451 · titre ») — elle prend le nom de celles qu'on lance d'ici. AU REPOS (jamais pendant un tour : `/rename` se lance
+ * comme au lancement), UNE SEULE TENTATIVE, et JAMAIS sur le nom de l'humain : si le journal porte déjà un nom donné (son
+ * `/rename`, le crayon de la liste), ou si on ne peut pas le lire, rien n'est posé. Ce que le mod ne peut pas voir — un nom
+ * donné AVANT le début du journal lu — reste la limite de cette règle.
+ */
+async function rebaptiserSiDemande($: EngineInterface): Promise<void> {
+  const a = nomEnAttente();
+  // AU REPOS : aucun tour ET une fin de tour VUE après la demande (`apres`) — un mod rechargé en plein tour pose `reposDepuis` au
+  // premier relevé sans avoir vu ce tour finir : la demande attend alors la fin du tour en cours
+  if (!a || tourDepuis !== null || reposDepuis === null || finsDeTourVues() <= a.apres) return;
+  nomTraite();
+  try {
+    if (nomRetenu()) return;
+    // le Feed COURANT de la bande est celui dont on a retenu le nom : un autre (planifié, lu entre-temps) n'est plus le sien
+    const courant = feedLie();
+    if (courant && courant.id && courant.id !== a.feed) return;
+    if ((await nomDonneAuJournal($)) !== '') return;
+    const nom = titreSur(a.numero + ' · ' + a.titre);
+    if (!nom) return;
+    await $.command.run({ command: 'rename', args: nom });
+    retenirNom(nom, await $.session.id().catch(() => ''));
+  } catch {
+    // ignore : un nom qu'on ne pose pas, la conversation garde le sien
+  }
 }
 
 /**
@@ -547,7 +639,11 @@ const attendus: { conversation: string; id: string }[] = [];
  * relancer `next`.
  */
 export function noterFinDeTour(fin?: { reason?: unknown; answer?: unknown }): void {
+  compterFinDeTour(); // le nom en attente (`rebaptiserSiDemande`) n'est posé qu'après une fin de tour vue
   tourDepuis = null;
+  tourId = null;
+  // « ARRÊTER » : le tour du fil principal est fini — les outils repassent, l'arrêt est accusé (`arrete`).
+  desarmer();
   try {
     const premier = attendus.shift();
     if (!premier) return;
@@ -577,11 +673,326 @@ export function suivreLesTours(on: On): void {
     const r = await next(e);
     // Ce qui suit `next` ne jette jamais : sinon le `.catch` relancerait `next`, et le tour démarrerait deux fois.
     try {
-      if (e.agentId === undefined) noterDebutDeTour(await $.clock.now());
+      if (e.agentId === undefined) {
+        // « ARRÊTER » : un AUTRE tour du fil principal commence (la fin du précédent ne nous est pas parvenue) — l'arrêt
+        // armé pour l'ancien ne refuse pas les outils du nouveau.
+        if (arme && arme.tourId !== e.turnId) desarmer();
+        tourId = typeof e.turnId === 'string' && e.turnId ? e.turnId : null;
+        noterDebutDeTour(await $.clock.now());
+        // « PAUSE OU NET » (19/11/2026) : un tour qui commence après une PAUSE la lève (`repris`). Son propre `try` : une
+        // session qu'on ne lit pas ne défait pas le tour qu'on vient de dater.
+        try {
+          noterReprise(await $.session.id());
+        } catch {
+          // ignore : la pause reste dite ; le panneau la lève aussi dès que la conversation retravaille
+        }
+      }
     } catch {
       // ignore : un tour qu'on ne date pas n'en retient aucun
     }
     return r;
+  }).catch(($, e, next) => next(e));
+}
+
+/**
+ * « ARRÊTER » L'AGENT DE CETTE CONVERSATION (18/11/2026, demandé par l'utilisateur : un bouton « Arrêter » sur chaque
+ * élément « Au travail » du panneau, validé — docs/claude/pont-ide.md), EN DEUX MODES depuis le 19/11/2026 (« Mettre en
+ * pause » ou « Arrêter net », son choix). Le panneau signe une demande ; le serveur MCP de cette conversation l'écrit dans
+ * `<conversation>.arreter.json` `{ v: 1, id, at, mode }` (`mcp/src/lancements.js` `arreter`, `mode` : `pause` par
+ * défaut, ou `net`) ; le relevé (toutes les 2 s) la lit, UNE FOIS PAR ID, et accuse dans `<conversation>.arrete.json`
+ * `{ v: 1, id, at, etat, mode }` :
+ *  · aucun tour ne tourne → `repos`, rien d'armé (les deux modes) ;
+ *  · un tour du fil principal tourne → `arme` : TOUT appel d'outil (sous-agents compris — le crochet n'a pas de filtre)
+ *    est refusé avec la CONSIGNE (`{ deny }` sans `next` : le modèle la lit comme le résultat en erreur de l'outil) —
+ *    `CONSIGNE_PAUSE` en `pause` (l'agent dit où il en est, « il te relancera »), `CONSIGNE_ARRET` en `net` ;
+ *  · en `net`, TOUT DE SUITE (au relevé qui lit la demande) `$.turn.abort({ turnId })` (l'Échap : le tour s'arrête, ses
+ *    outils en cours aussi, la conversation reste) → `interrompu` ; un abort qui jette (le tour a changé) : reste `arme`
+ *    (le panneau propose alors de fermer l'onglet) ;
+ *  · en `pause`, encore armé `ABORT_APRES_MS` après → le même abort, en filet, et `interrompu` ;
+ *  · une seconde demande pendant l'armement (M7) reprend l'arrêt sous son id ; une demande `net` sur une `pause` armée
+ *    interrompt TOUT DE SUITE (on peut durcir) ; une `pause` sur un `net` le laisse `net` ;
+ *  · la fin du tour du fil principal (`noterFinDeTour`), un autre tour qui commence, un `/clear` ou `ARME_MAX_MS` →
+ *    désarmé, `arrete` ;
+ *  · LA REPRISE : après un accusé de PAUSE `arrete` ou `interrompu`, le PROCHAIN `turn.start` du fil principal de cette
+ *    conversation (un prompt tapé, « Reprendre » du panneau, un lancement) accuse `repris` (même id, même mode) : le
+ *    panneau ne dit plus « En pause » (`noterReprise`) ; et, sans mémoire, au premier relevé de chaque tour : un accusé de
+ *    pause écrit AVANT le début du tour devient `repris` (`leverUnePausePerimee` : un mod rechargé, une conversation
+ *    rouverte, un `turn.start` manqué) ;
+ *  · PENDANT LA PAUSE, un lancement posté AVANT elle attend `repris` (`pauseEnCours`, dans `relever`) ; un lancement posté
+ *    après (« Reprendre », un nouvel envoi) part, et son tour lève la pause.
+ * La consigne ne nomme personne : le plugin est public.
+ */
+export const ABORT_APRES_MS = 15_000;
+/** Armé plus longtemps sans fin de tour (une fin perdue) : désarmé quand même — l'arrêt ne bloque pas la conversation. */
+const ARME_MAX_MS = 2 * 60_000;
+export const CONSIGNE_ARRET: Record<string, string> = {
+  fr: 'L’humain t’arrête depuis Feedzy.ai : n’appelle plus aucun outil. Dis en une ou deux phrases où tu en es et ce qui reste, puis arrête-toi.',
+  en: 'The human is stopping you from Feedzy.ai: do not call any more tools. Say in one or two sentences where you are and what is left, then stop.',
+  es: 'El humano te detiene desde Feedzy.ai: no llames a ninguna herramienta más. Di en una o dos frases dónde estás y qué falta, y luego detente.',
+  de: 'Der Mensch stoppt dich über Feedzy.ai: Rufe kein Werkzeug mehr auf. Sag in ein oder zwei Sätzen, wo du stehst und was fehlt, und hör dann auf.',
+  it: 'L’umano ti ferma da Feedzy.ai: non chiamare più nessuno strumento. Di’ in una o due frasi a che punto sei e cosa resta, poi fermati.',
+  pt: 'O humano está a parar-te pelo Feedzy.ai: não chames mais nenhuma ferramenta. Diz numa ou duas frases onde estás e o que falta, e depois para.',
+  nl: 'De mens stopt je vanuit Feedzy.ai: roep geen enkel hulpmiddel meer aan. Zeg in een of twee zinnen waar je bent en wat er nog rest, en stop dan.',
+};
+/** La consigne d'une PAUSE (« Pause ou net », 19/11/2026) : l'agent dit où il en est — l'humain le relancera. */
+export const CONSIGNE_PAUSE: Record<string, string> = {
+  fr: 'L’humain met ton travail en pause depuis Feedzy.ai : n’appelle plus aucun outil. Dis en une ou deux phrases où tu en es et ce qui reste, puis arrête-toi : il te relancera.',
+  en: 'The human is pausing your work from Feedzy.ai: do not call any more tools. Say in one or two sentences where you are and what is left, then stop: they will restart you.',
+  es: 'El humano pone tu trabajo en pausa desde Feedzy.ai: no llames a ninguna herramienta más. Di en una o dos frases dónde estás y qué falta, y luego detente: te volverá a lanzar.',
+  de: 'Der Mensch pausiert deine Arbeit über Feedzy.ai: Rufe kein Werkzeug mehr auf. Sag in ein oder zwei Sätzen, wo du stehst und was fehlt, und hör dann auf: Er startet dich wieder.',
+  it: 'L’umano mette in pausa il tuo lavoro da Feedzy.ai: non chiamare più nessuno strumento. Di’ in una o due frasi a che punto sei e cosa resta, poi fermati: ti farà ripartire.',
+  pt: 'O humano está a pôr o teu trabalho em pausa pelo Feedzy.ai: não chames mais nenhuma ferramenta. Diz numa ou duas frases onde estás e o que falta, e depois para: ele vai voltar a lançar-te.',
+  nl: 'De mens pauzeert je werk vanuit Feedzy.ai: roep geen enkel hulpmiddel meer aan. Zeg in een of twee zinnen waar je bent en wat er nog rest, en stop dan: hij start je weer.',
+};
+type EtatArret = 'arme' | 'interrompu' | 'arrete' | 'repos' | 'repris';
+type ModeArret = 'pause' | 'net';
+type Arme = {
+  conversation: string;
+  id: string;
+  depuis: number;
+  tourId: string | null;
+  consigne: string;
+  interrompu: boolean;
+  mode: ModeArret;
+};
+/** L'id du tour du fil principal en cours (son `turn.start`), ou null : c'est lui que `$.turn.abort` vise. */
+let tourId: string | null = null;
+/** L'arrêt armé : tant qu'il l'est, chaque appel d'outil est refusé avec sa consigne. */
+let arme: Arme | null = null;
+/**
+ * Les accusés filés hors du relevé (synchrones) : `arrete` par une fin de tour, `repris` par un tour qui commence après
+ * une pause. Le relevé suivant les écrit, DANS L'ORDRE (le dernier écrit est l'état).
+ */
+const arretsAEcrire: { conversation: string; id: string; mode: ModeArret; etat: 'arrete' | 'repris' }[] = [];
+/**
+ * LA PAUSE EN COURS (« Pause ou net », 19/11/2026) : le dernier accusé écrit pour cette conversation est une pause `arrete`
+ * ou `interrompu` — le prochain tour du fil principal la lève (`noterReprise`). Tout autre accusé l'efface.
+ */
+let enPause: { conversation: string; id: string } | null = null;
+function filer(a: (typeof arretsAEcrire)[number]): void {
+  arretsAEcrire.push(a);
+  while (arretsAEcrire.length > 5) arretsAEcrire.shift();
+}
+function desarmer(): void {
+  const a = arme;
+  if (!a) return;
+  arme = null;
+  filer({ conversation: a.conversation, id: a.id, mode: a.mode, etat: 'arrete' });
+}
+/**
+ * UN TOUR DU FIL PRINCIPAL COMMENCE (`suivreLesTours`) : s'il suit une PAUSE de cette conversation — écrite, ou encore filée
+ * (une fin de tour que le relevé n'a pas encore écrite) — il la lève : `repris`, même id, même mode. Ne jette jamais.
+ */
+function noterReprise(conversation: string): void {
+  if (enPause && enPause.conversation === conversation) {
+    filer({ conversation, id: enPause.id, mode: 'pause', etat: 'repris' });
+    enPause = null;
+    return;
+  }
+  const dernier = [...arretsAEcrire].reverse().find((x) => x.conversation === conversation);
+  if (dernier && dernier.mode === 'pause' && dernier.etat === 'arrete')
+    filer({ conversation, id: dernier.id, mode: 'pause', etat: 'repris' });
+}
+async function accuserArret(
+  $: EngineInterface,
+  dossier: string,
+  conversation: string,
+  id: string,
+  etat: EtatArret,
+  at: number,
+  mode: ModeArret,
+): Promise<void> {
+  // La pause en cours suit le dernier accusé de la conversation (un accusé perdu ne la fait pas durer : le panneau la lève
+  // aussi quand la conversation retravaille).
+  if (mode === 'pause' && (etat === 'arrete' || etat === 'interrompu')) enPause = { conversation, id };
+  else if (enPause && enPause.conversation === conversation) enPause = null;
+  try {
+    await $.fs.write(
+      joindre(dossier, conversation + '.arrete.json'),
+      JSON.stringify({ v: 1, id, at, etat, mode }) + '\n',
+    );
+  } catch {
+    // ignore : un accusé perdu — le panneau le voit (la conversation travaille encore, ou retravaille)
+  }
+}
+/**
+ * L'ACCUSÉ DE PAUSE TENU SUR LE DISQUE (relecture du 19/11/2026, n° 4 et 5) : `<conversation>.arrete.json` dit une pause
+ * `arrete` ou `interrompu` (un accusé sans `mode` vaut pause, comme au serveur) — sinon null. `at` : l'heure de l'accusé.
+ */
+function pauseDe(brut: unknown): { id: string; at: number } | null {
+  if (!brut || typeof brut !== 'object') return null;
+  const { id, at, etat, mode } = brut as Record<string, unknown>;
+  if (typeof id !== 'string' || !ID_LANCEMENT.test(id) || typeof at !== 'number' || !Number.isFinite(at))
+    return null;
+  if (mode !== undefined && mode !== 'pause') return null;
+  return etat === 'arrete' || etat === 'interrompu' ? { id, at } : null;
+}
+/** Le début du tour dont le disque a déjà été relu (`leverUnePausePerimee`) : une relecture par tour. */
+let pauseRelueAuTour: number | null = null;
+/**
+ * UNE PAUSE QUE LA MÉMOIRE N'A PAS LEVÉE (relecture du 19/11/2026, n° 4) : `noterReprise` ne lève que la pause que CE mod a
+ * vue — un mod rechargé, une conversation rouverte ailleurs (`claude --resume`), un `turn.start` manqué la laissaient dite
+ * jusqu'à 12 h (`_PAUSE_MS` du serveur), et « Reprendre » relançait un travail fini. Une fois par tour du fil principal
+ * (au premier relevé qui le voit : 2 s au plus après son `turn.start`, ou le démarrage du mod quand il le connaît déjà), le
+ * DISQUE est relu : un accusé de pause d'AVANT le début de ce tour → `repris` (même id, même mode). Celui qu'un arrêt écrit
+ * PENDANT le tour qu'il interrompt (`interrompu` du net, ou de l'Échap filet de la pause) date d'APRÈS son début : il
+ * reste — et un tour armé (celui qu'on met en pause) n'est pas relu.
+ */
+async function leverUnePausePerimee(
+  $: EngineInterface,
+  dossier: string,
+  conversation: string,
+  maintenant: number,
+): Promise<void> {
+  const debut = tourDepuis;
+  if (debut === null || pauseRelueAuTour === debut) return;
+  if (arme && arme.conversation === conversation) return;
+  pauseRelueAuTour = debut;
+  const p = pauseDe(await lireJson($, joindre(dossier, conversation + '.arrete.json')));
+  if (p && p.at < debut) await accuserArret($, dossier, conversation, p.id, 'repris', maintenant, 'pause');
+}
+/**
+ * LA PAUSE EN COURS, VUE DU DISQUE (relecture du 19/11/2026, n° 5, son choix) : l'heure à partir de laquelle un lancement
+ * est posté APRÈS elle — celle de la demande (`.arreter.json`, l'heure du serveur, comme l'`at` d'un lancement) quand c'est
+ * celle de l'accusé, sinon celle de l'accusé. Null : pas de pause.
+ */
+async function pauseEnCours(
+  $: EngineInterface,
+  dossier: string,
+  conversation: string,
+): Promise<number | null> {
+  const p = pauseDe(await lireJson($, joindre(dossier, conversation + '.arrete.json')));
+  if (!p) return null;
+  const d = demandeDArretDe(await lireJson($, joindre(dossier, conversation + '.arreter.json')));
+  return d && d.id === p.id ? d.at : p.at;
+}
+function demandeDArretDe(brut: unknown): { id: string; at: number; mode: ModeArret } | null {
+  if (!brut || typeof brut !== 'object') return null;
+  const { id, at, mode } = brut as Record<string, unknown>;
+  return typeof id === 'string' && ID_LANCEMENT.test(id) && typeof at === 'number' && Number.isFinite(at)
+    ? { id, at, mode: mode === 'net' ? 'net' : 'pause' }
+    : null;
+}
+/**
+ * L'ÉCHAP (`$.turn.abort`) sur le tour armé : vrai s'il a été accepté (`interrompu` posé). Un rejet (le tour a changé ou
+ * fini) ne casse rien : l'arrêt reste armé, la fin du tour le désarme.
+ */
+async function interrompre($: EngineInterface, a: Arme): Promise<boolean> {
+  if (!a.tourId) return false;
+  try {
+    await $.turn.abort({ turnId: a.tourId });
+    a.interrompu = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** Le pas « Arrêter » d'un relevé (sous `occupe`) : les accusés filés, l'interruption due, puis une demande neuve. */
+async function arreterSiDemande(
+  $: EngineInterface,
+  dossier: string,
+  conversation: string,
+  maintenant: number,
+): Promise<void> {
+  if (arme && (arme.conversation !== conversation || maintenant - arme.depuis > ARME_MAX_MS)) desarmer();
+  while (arretsAEcrire.length) {
+    const a = arretsAEcrire.shift()!;
+    await accuserArret($, dossier, a.conversation, a.id, a.etat, maintenant, a.mode);
+  }
+  const a = arme;
+  // LE FILET (la pause, ou un `net` refusé) : encore armé `ABORT_APRES_MS` après, l'Échap — une seule fois.
+  if (a && !a.interrompu && maintenant - a.depuis >= ABORT_APRES_MS) {
+    if (await interrompre($, a))
+      await accuserArret($, dossier, a.conversation, a.id, 'interrompu', maintenant, a.mode);
+    a.interrompu = true;
+  }
+  await leverUnePausePerimee($, dossier, conversation, maintenant);
+  const d = demandeDArretDe(await lireJson($, joindre(dossier, conversation + '.arreter.json')));
+  // Une demande de plus de `VIE_MS` (un mod rechargé bien après) ou venue du futur ne sert pas.
+  if (!d || maintenant - d.at > VIE_MS || d.at > maintenant + 60_000) return;
+  if (arme && arme.id === d.id) return;
+  const fait = await lireJson($, joindre(dossier, conversation + '.arrete.json'));
+  if (fait && typeof fait === 'object' && (fait as { id?: unknown }).id === d.id) return;
+  // UNE SECONDE DEMANDE PENDANT L'ARRÊT (relecture M7 : deux panneaux, deux validations) : elle REPREND l'arrêt en cours
+  // sous son id — ni l'armement ni les 15 s avant l'interruption ne repartent de zéro. Le premier id n'est jamais accusé :
+  // le panneau qui l'attendait lit l'accusé plus récent que sa demande (`arreter-agent.etat`).
+  // « PAUSE OU NET » : une demande `net` sur une `pause` armée la durcit — consigne d'arrêt et Échap TOUT DE SUITE (même
+  // après un filet refusé) ; une `pause` sur un `net` le laisse `net`.
+  if (arme && arme.conversation === conversation) {
+    const r = arme;
+    r.id = d.id;
+    let net = false;
+    if (d.mode === 'net' && r.mode === 'pause') {
+      r.mode = 'net';
+      r.consigne = CONSIGNE_ARRET[await langueDe($)] ?? CONSIGNE_ARRET.en!;
+      net = await interrompre($, r);
+    }
+    const etat = net || (r.interrompu && arme === r) ? 'interrompu' : 'arme';
+    await accuserArret($, dossier, conversation, d.id, etat, maintenant, r.mode);
+    return;
+  }
+  if (tourDepuis === null) {
+    await accuserArret($, dossier, conversation, d.id, 'repos', maintenant, d.mode);
+    return;
+  }
+  // LA DEMANDE VISAIT UN TOUR DÉJÀ FINI (relecture M5) : lue jusqu'à 2 s après le clic, elle trouve un tour qui a commencé
+  // APRÈS elle (un prompt tapé tout de suite, un lancement soumis) — ce n'est pas celui que l'humain voulait arrêter, et le
+  // sien est fini : rien d'armé. En `net` : `arrete`. En `pause` (« Pause ou net », 19/11/2026) : `repris` — ce tour-là,
+  // personne ne l'a mis en pause ; `arrete` ferait dire « En pause » à l'élément à sa fin. (`d.at` : l'heure du serveur
+  // MCP ; `tourDepuis` : celle du moteur — la même machine, la même horloge murale.)
+  if (d.at < tourDepuis) {
+    await accuserArret(
+      $,
+      dossier,
+      conversation,
+      d.id,
+      d.mode === 'pause' ? 'repris' : 'arrete',
+      maintenant,
+      d.mode,
+    );
+    return;
+  }
+  const consignes = d.mode === 'net' ? CONSIGNE_ARRET : CONSIGNE_PAUSE;
+  const consigne = consignes[await langueDe($)] ?? consignes.en!;
+  const nouveau: Arme = {
+    conversation,
+    id: d.id,
+    depuis: maintenant,
+    tourId,
+    consigne,
+    interrompu: false,
+    mode: d.mode,
+  };
+  arme = nouveau;
+  // « ARRÊTER NET » : l'Échap TOUT DE SUITE, au relevé qui lit la demande ; refusé, l'arrêt reste armé (`arme`) et le
+  // filet le retente une fois à `ABORT_APRES_MS`.
+  const net = d.mode === 'net' && (await interrompre($, nouveau));
+  await accuserArret($, dossier, conversation, d.id, net ? 'interrompu' : 'arme', maintenant, d.mode);
+}
+/** Armé depuis plus de `ARME_MAX_MS`, ou pour une conversation qu'on a quittée (`/clear`) ? Un moteur qui ne répond pas : non. */
+async function armeEchu($: EngineInterface, a: Arme): Promise<boolean> {
+  try {
+    if ((await $.clock.now()) - a.depuis > ARME_MAX_MS) return true;
+    return (await $.session.id()) !== a.conversation;
+  } catch {
+    return false;
+  }
+}
+/**
+ * LE REFUS PENDANT L'ARRÊT : un crochet `tool.call` SANS FILTRE (le seul du plugin — le moteur n'en admet qu'un par
+ * événement), branché par `register.ts`. Désarmé, il passe la main tout de suite ; armé, il rend la consigne sans `next`.
+ */
+export function refuserPendantLArret(on: On): void {
+  on('tool.call', async ($, e, next) => {
+    const a = arme;
+    if (!a) return next(e);
+    // LE FILET, ICI AUSSI (relecture I4) : celui du relevé (`ARME_MAX_MS`, une autre conversation) vient APRÈS le battement —
+    // un relevé qui échoue plus tôt ne l'atteint jamais. Ici, il tourne exactement quand il compte : à chaque outil refusé.
+    if (await armeEchu($, a)) {
+      if (arme === a) desarmer();
+      return next(e);
+    }
+    return { deny: a.consigne };
   }).catch(($, e, next) => next(e));
 }
 /** Les lancements vus PENDANT un tour, et la conversation où ils attendaient le repos : id → conversation. */
@@ -736,6 +1147,10 @@ async function relever($: EngineInterface): Promise<void> {
         $.ui.toast(DIT_REFUS.conversation_changee);
       }
     }
+    // « ARRÊTER » (18/11/2026) : la demande du panneau, l'interruption due, les accusés — avant tout le reste.
+    await arreterSiDemande($, dossier, conversation, maintenant);
+    // LE NOM DE LA TÂCHE LUE (FZ-466) : au repos, si l'humain n'a pas nommé la conversation.
+    await rebaptiserSiDemande($);
     // UNE CONVERSATION FINIE QUE LE PILOTE FERME (FZ-276) : ce relevé ne sert qu'elle.
     if (await fermerSiDemande($, dossier, conversation, maintenant)) return;
     const lancements = lancementsDe(await lireJson($, joindre(dossier, conversation + '.json')));
@@ -749,6 +1164,9 @@ async function relever($: EngineInterface): Promise<void> {
       await ecrireReleve($, dossier, conversation, releve, maintenant);
       $.ui.toast(DIT_REFUS[raison]);
     };
+    // LA PAUSE TIENT (relecture du 19/11/2026, n° 5, son choix) : relue du disque, au repos seulement (pendant un tour,
+    // tout attend déjà).
+    const pause = tourDepuis === null ? await pauseEnCours($, dossier, conversation) : null;
     for (const l of lancements) {
       if (releve.ids.includes(l.id) || l.at > maintenant + 60_000) continue;
       const age = maintenant - l.at;
@@ -764,6 +1182,16 @@ async function relever($: EngineInterface): Promise<void> {
       if (age > VIE_MS) {
         // Mort : il ne part plus. S'il attendait un tour ici, on le dit ; sinon (arrivé mort), comme avant.
         if (differes.has(l.id)) await refuserIci(l.id, 'tour_trop_long');
+        continue;
+      }
+      // UN LANCEMENT POSTÉ AVANT LA PAUSE NE LA DÉFAIT PAS (relecture du 19/11/2026, n° 5, son choix) : « Lancer » du Fil,
+      // « Envoyer à Claude Code », le pilote, Jarvis, qui attendaient la fin du tour mis en pause, partaient au relevé
+      // suivant — et leur tour levait la pause avant que l'élément ne la dise. Il attend `repris` (« Reprendre », ou tout
+      // envoi posté APRÈS la pause, qui part, lui), puis part au repos suivant, comme tout lancement en file ; il vieillit
+      // selon la règle d'un lancement qui attend un tour (`ATTENTE_MAX_MS` → `tour_trop_long`, dit ici et au panneau).
+      if (pause !== null && l.at < pause) {
+        if (age > ATTENTE_MAX_MS) await refuserIci(l.id, 'tour_trop_long');
+        else differes.set(l.id, conversation);
         continue;
       }
       // PRIS D'ABORD (G1, cinquième relecture) : un autre mod de la même conversation l'a pris — il le soumet, pas nous.
@@ -859,6 +1287,8 @@ async function relever($: EngineInterface): Promise<void> {
 export async function demarrerLesLancements($: EngineInterface): Promise<void> {
   if (minuteur) minuteur.cancel();
   dernierBattement = Number.NEGATIVE_INFINITY;
+  // Au démarrage, la pause est relue du disque (`leverUnePausePerimee`), même pour un tour déjà relu.
+  pauseRelueAuTour = null;
   minuteur = $.clock.every(RELEVE_MS, () => {
     void relever($);
   });

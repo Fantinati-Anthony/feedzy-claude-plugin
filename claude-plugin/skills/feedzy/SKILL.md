@@ -18,7 +18,7 @@ Tu parles à quelqu'un qui a installé le plugin Feedzy.ai, pas à quelqu'un qui
 
 Les outils `feedzy_*` échouent, ou la liste reste vide alors que l'extension montre des Feeds : le pont n'est pas relié.
 
-- Dans l'extension Feedzy, ouvre **Réglages → MCP** et copie le **jeton du pont**.
+- Dans l'extension Feedzy, ouvre **Réglages › Claude Code et envoi › Brancher Claude Code** et copie le **jeton du pont** (« Copier le jeton »).
 - Colle-le dans l'option `bridge_token` du plugin : `/plugin` → Feedzy → configurer ; ou, avant de lancer Claude Code,
   la variable d'environnement `FEEDZY_BRIDGE_TOKEN`.
 - Redémarre Claude Code (le serveur ne relit pas le jeton en route), puis retape `/feedzy`.

@@ -1,7 +1,8 @@
 // La ligne du quota dans Claude Code (18/10/2026) : la lecture que le mod vient de faire, dite là où l'on écrit à
 // Claude — « Claude · Session 42 % · Semaine 18 % » (« 5 h » et « semaine » jusqu'au 21/10/2026) —, avec les MÊMES règles et les MÊMES mots que le pied du panneau
 // de l'extension (`shared/core/quota-claude.js`, `sidepanel/render/pied-quota.js`, `shared/i18n/misc.js`) :
-//  · seules les fenêtres qu'on sait nommer, dans l'ordre du pied (cinq heures, semaine, dépenses d'une passerelle) ;
+//  · seules les fenêtres qu'on sait nommer, dans l'ordre du pied (semaine, dépenses d'une passerelle) — la session de cinq
+//    heures n'est plus DESSINÉE (B78, 22/11/2026 : sur Claude il ne reste que la semaine) ; sa donnée reste lue (`FENETRES`) ;
 //  · le pourcentage AFFICHÉ est arrondi par défaut : 99,6 % se lit « 99 % », jamais « plein » avant de l'être ;
 //  · le seuil se dit en MOTS : « presque plein » dès 80 %, « plein » à 100 % ;
 //  · dans la langue de la conversation (`language` des réglages de Claude Code), l'anglais sinon — comme la vue des
@@ -10,6 +11,8 @@
 // (racine) le confronte à l'original, cas par cas et mot par mot — deux copies d'une règle divergeraient en silence.
 
 export const FENETRES = ['five_hour', 'seven_day', 'spend_limit'] as const;
+/** Ce que la ligne MONTRE : `FENETRES` sans la session de cinq heures. */
+export const AFFICHEES = FENETRES.filter((k) => k !== 'five_hour');
 export const PRESQUE = 80;
 export const PLEIN = 100;
 
@@ -94,7 +97,7 @@ export function ligneQuota(
 ): string {
   const m = MOTS[langue] ?? MOTS.en!;
   const morceaux: string[] = [];
-  for (const k of FENETRES) {
+  for (const k of AFFICHEES) {
     const f = fenetres.find((x) => x.kind === k);
     if (!f) continue;
     const n = niveau(f.percentUsed);

@@ -19,22 +19,20 @@
 //    fenêtres est vide, et l'on n'écrit pas. Au démarrage, une lecture déjà là n'est écrite que
 //    si la session vient de naître : reprise ou plugin rechargé, son âge est inconnu, et la
 //    dater de maintenant serait inventer de la fraîcheur.
-//  · LA LECTURE SE DIT AUSSI DANS CLAUDE CODE (18/10/2026) : la ligne que le moteur épingle près de
-//    la zone de saisie (`$.ui.status`), à CHAQUE lecture — le débit du fichier ne la retient pas,
-//    c'est elle que l'on regarde en écrivant. Mêmes mots et mêmes seuils que le pied du panneau
-//    (`ligne-quota.ts`), dans la langue de la conversation, l'anglais sinon (comme la vue des
-//    agents). Hors abonnement, pas de ligne : il n'y a rien à dire.
+//  · LA LIGNE D'ÉTAT SE TAIT (23/11/2026, son choix `choix/barres` = une) : la lecture ne se dit plus par
+//    `$.ui.status` (de 18/10 au 23/11) ; la semaine se lit dans la BANDE au-dessus de la saisie (`bandeau.ts`,
+//    `bande.ts`), qui la prend dans `$.session.usage()`.
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code';
-import { langueDe, suivreLesAgents } from './agents.ts';
-import { demarrerLeBandeau, suivreLeBandeau } from './bandeau.ts';
-import { dossierPersonnel, joindre } from './chemins.ts';
-import { suivreLeFil } from './fil.ts';
-import { demarrerLesLancements, noterFinDeTour, suivreLesTours } from './lancer.ts';
-import { proposerDOrganiser } from './organiser.ts';
-import { poserQuota } from './ligne.ts';
-import { ligneQuota } from './ligne-quota.ts';
-import { rappelerLesVues } from './rappel-vues.ts';
-import { mesurerLaTete, oublierLaTete, suivreLaTete } from './tete.ts';
+import { suivreLesAgents } from './agents';
+import { suivreLeFeed } from './feed-lie';
+import { demarrerLeBandeau, suivreLeBandeau } from './bandeau';
+import { dossierPersonnel, joindre } from './chemins';
+import { suivreLeFil } from './fil';
+import { demarrerLesLancements, noterFinDeTour, refuserPendantLArret, suivreLesTours } from './lancer';
+import { proposerDOrganiser } from './organiser';
+import { rappelerLesVues } from './rappel-vues';
+import { oublierLesReleves, releverLePlan } from './releve-plan';
+import { mesurerLaTete, oublierLaTete, suivreLaTete } from './tete';
 
 const DEBIT_MS = 10_000;
 const NAISSANCE_MS = 60_000;
@@ -118,10 +116,6 @@ function vider($: EngineInterface): Promise<void> {
 async function relever($: EngineInterface, rateLimits: readonly SessionRateLimit[]): Promise<void> {
   const fenetres = fenetresDe(rateLimits);
   if (fenetres.length === 0) return;
-  // La ligne d'abord, à chaque lecture : le débit ne vaut que pour le disque.
-  const ligne = ligneQuota(fenetres, await langueDe($));
-  // (une seule ligne par plugin : le quota y partage sa place avec « N à toi » du bandeau, `ligne.ts`)
-  if (ligne) poserQuota($, ligne);
   const maintenant = await $.clock.now();
   enAttente = { at: maintenant, fenetres };
   if (minuteur) return;
@@ -160,7 +154,12 @@ export const register: Register = (on) => {
   });
 
   // LES SOUS-AGENTS ET LES TÂCHES DE LA CONVERSATION, en vue vivante sur le Feed qu'elle traite (lot V3).
-  suivreLesAgents(on, { surFinDeSession: oublierLaTete });
+  suivreLesAgents(on, {
+    surFinDeSession: () => {
+      oublierLaTete();
+      oublierLesReleves();
+    },
+  });
 
   // LA TÊTE DE SUIVI DU FEED LIÉ (FZ-163) : le modèle et l'effort, ta fenêtre de quota, la dernière compétence, les
   // sous-agents en cours — en pastilles, dans la vue `tete`.
@@ -172,13 +171,25 @@ export const register: Register = (on) => {
   // LE BANDEAU DU MOD (E4) : au-dessus de ta saisie, et la commande /feedzy-espace là où il ne se dessine pas.
   suivreLeBandeau(on);
 
+  // LE FEED LIÉ, vu passer (É2 de la bande) : son titre, l'étape du plan, le temps restant, le modèle conseillé (`feed-lie.ts`).
+  suivreLeFeed(on);
+
   // LES TOURS DU FIL PRINCIPAL (cinquième relecture, G1) : un lancement n'est pas soumis pendant un tour — en file, il
   // passerait derrière un `/clear` tapé entre-temps, dans la conversation d'après.
   suivreLesTours(on);
 
+  // « ARRÊTER » (18/11/2026) : armé par le panneau, chaque appel d'outil de l'agent est refusé avec la consigne de
+  // s'arrêter et de dire où il en est (`lancer.ts`, `refuserPendantLArret`) — le seul `tool.call` sans filtre du plugin.
+  refuserPendantLArret(on);
+
   // LES VUES SOURCÉES (FZ-221) : Feedzy ne relit jamais la forge ; après chaque étape cochée, le modèle lit lesquelles
   // renvoyer (`rappel-vues.ts`).
   rappelerLesVues(on);
+
+  // QUI A VRAIMENT FAIT CHAQUE ÉTAPE (FZ-465) : à la coche d'une étape, les sous-agents finis de son rôle et leurs modèles
+  // (sinon le modèle de la conversation), écrits AVANT que `feedzy_plan` ne parte — le serveur les pose sur l'étape, et la
+  // bulle dit le conseillé contre le fait (`releve-plan.ts`).
+  releverLePlan(on);
 
   // L'AGENT PROPOSE D'ORGANISER, AU BON MOMENT (FZ-161) : des seuils mesurés sans IA ; à la fin d'une pièce, une ligne que le
   // modèle lit et qui lui dit la fiche à poser (`organiser.ts`).

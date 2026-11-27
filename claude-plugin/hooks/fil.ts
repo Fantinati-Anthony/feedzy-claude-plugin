@@ -21,8 +21,8 @@
 // mod rechargé perdrait le fil). PAS DE DÉBIT : un échange va au rythme d'un humain, et une écriture différée serait
 // perdue à la sortie ; les écritures passent une à une. JAMAIS BLOQUANT : un échec d'écriture attend l'échange suivant.
 import type { EngineInterface, On } from 'claude-code';
-import { dossierDeLaSession, dossierPersonnel, joindre } from './chemins.ts';
-import { masquer } from './masque.ts';
+import { dossierDeLaSession, dossierPersonnel, joindre } from './chemins';
+import { masquer } from './masque';
 
 export const ECHANGES_MAX = 200;
 export const OCTETS_MAX = 1_000_000;
@@ -71,7 +71,7 @@ async function dossierDe($: EngineInterface): Promise<string | null> {
 export function depotDe(remote: string | null | undefined): string | null {
   if (typeof remote !== 'string') return null;
   const m = /[:/]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
-  return m ? m[1] : null;
+  return m?.[1] ?? null;
 }
 
 /** Un texte coupé à `max` caractères, à la fin d'un mot quand il y en a une assez loin, suivi de « … ». */

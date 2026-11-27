@@ -10,11 +10,13 @@
 //    (`turn.step` sans `agentId` : `model` tel que le moteur l'a RÉSOLU, `effort` quand le modèle en prend un). Le nom
 //    court est celui de la vue « Agents » (`nomDuModele`, `agents.ts`). Un effort chiffré (un budget, pas un niveau) est tu :
 //    le modèle seul.
-//  · `tokens` — le pourcentage de TA fenêtre de quota : la fenêtre de cinq heures (`five_hour` des `rateLimits` de
-//    `session.measure`), arrondi comme la ligne du quota (`pourcent`), et son état selon les MÊMES seuils (`niveau` de
+//  · `tokens` — le pourcentage de TA fenêtre de quota : la SEMAINE (`seven_day` des `rateLimits` de
+//    `session.measure`) — la fenêtre de cinq heures a disparu de Claude, il ne reste que la semaine (B78, 22/11/2026, comme
+//    `_fenetreAffichee` de `sidepanel/render/pied-quota.js`) ; faute de semaine, la première fenêtre nommée qui n'est pas
+//    `five_hour` (une passerelle : `spend_limit`), jamais la session de 5 h —, arrondi comme la ligne du quota (`pourcent`), et son état selon les MÊMES seuils (`niveau` de
 //    `ligne-quota.ts`) : `ok`, puis `waiting` (presque plein), puis `blocked` (plein). Pourquoi pas le remplissage du
 //    contexte (`context.percent`) : le contrat de la pastille dit « % de la fenêtre de l'humain » (`outils-mcp.js`), et
-//    c'est la fenêtre de cinq heures qui l'ARRÊTE ; le contexte se compacte tout seul. Hors abonnement (clé API, Bedrock),
+//    c'est la fenêtre de la semaine qui l'ARRÊTE ; le contexte se compacte tout seul. Hors abonnement (clé API, Bedrock),
 //    pas de fenêtre : pas de pastille.
 //  · `skill` — la dernière compétence chargée : le paramètre `skill` d'un appel de l'outil `Skill` qui a abouti (celui d'un
 //    sous-agent compris : c'est le travail de la conversation). Jamais ses `args` : ils peuvent porter n'importe quoi.
@@ -38,8 +40,8 @@
 // (qui appelle `mesurerLaTete`), `session.end` dans `agents.ts` (qui appelle `oublierLaTete`). Ce module accroche
 // `turn.step` (personne d'autre) et `tool.call` filtré sur `Skill`.
 import type { EngineInterface, On, SessionRateLimit } from 'claude-code';
-import { agentsEnCours, nomDuModele, poserVue } from './agents.ts';
-import { niveau, pourcent } from './ligne-quota.ts';
+import { agentsEnCours, nomDuModele, poserVue } from './agents';
+import { niveau, pourcent } from './ligne-quota';
 
 /** Au plus un appel par fenêtre de 5 s (le débit de la vue « Agents »). */
 const DEBIT_MS = 5_000;
@@ -49,8 +51,8 @@ const RAFALE_MS = 1_000;
 const REESSAI_MS = 60_000;
 export const CLE = 'tete';
 export const TITRE = 'Claude Code';
-/** La fenêtre de quota de la pastille Tokens : celle qui arrête l'humain. */
-const FENETRE = 'five_hour';
+/** Les fenêtres que la pastille Tokens peut dire, par ordre de préférence : la semaine d'abord (B78 : plus de session de 5 h), sinon une passerelle. */
+const FENETRES_DITES = ['seven_day', 'spend_limit'];
 /** La valeur d'une pastille : 40 caractères (`BORNES.VALEUR_PASTILLE` de `vue-forme`). */
 const VALEUR_MAX = 40;
 /** Les niveaux d'effort qu'on nomme ; un effort chiffré n'en est pas un. */
@@ -152,19 +154,29 @@ async function rafraichir($: EngineInterface): Promise<void> {
   });
 }
 
-/** Une mesure (`session.measure`, levée dans `register.ts`) : la fenêtre de cinq heures. */
+/** Une mesure (`session.measure`, levée dans `register.ts`) : la fenêtre de la semaine. */
 export async function mesurerLaTete(
   $: EngineInterface,
   rateLimits: readonly SessionRateLimit[],
 ): Promise<void> {
   try {
-    const f = rateLimits.find((x) => x.kind === FENETRE);
+    const f = FENETRES_DITES.map((k) => rateLimits.find((x) => x.kind === k)).find((x) => x !== undefined);
     releve.quota =
       f && typeof f.percentUsed === 'number' && Number.isFinite(f.percentUsed) ? f.percentUsed : null;
     await rafraichir($);
   } catch {
     // ignore : la tête manque une lecture, la conversation ne manque rien
   }
+}
+
+/** Le modèle du fil principal, tel que sa dernière requête l'a porté ('' : aucune encore) — lu par `releve-plan.ts` (FZ-465). */
+export function modeleDuFil(): string {
+  return releve.modele;
+}
+
+/** Le niveau d'effort du fil principal ('' : aucun connu) — lu par la bande (`bandeau.ts`). */
+export function effortDuFil(): string {
+  return releve.effort;
 }
 
 /** La fin de la session (une sortie, un /clear), dite par `agents.ts` : la tête repart de zéro. */

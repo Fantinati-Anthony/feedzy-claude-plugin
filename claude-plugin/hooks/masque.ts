@@ -46,7 +46,7 @@ export function luhnOk(num: string): boolean {
   let sum = 0;
   let alt = false;
   for (let i = digits.length - 1; i >= 0; i--) {
-    let n = +digits[i];
+    let n = Number(digits[i]);
     if (alt) {
       n *= 2;
       if (n > 9) n -= 9;
@@ -65,7 +65,7 @@ function ibanOk(s: string): boolean {
   let m = 0;
   for (let i = 0; i < r.length; i++) {
     const c = r.charCodeAt(i);
-    const v = c >= 65 && c <= 90 ? String(c - 55) : r[i];
+    const v = c >= 65 && c <= 90 ? String(c - 55) : (r[i] ?? '');
     for (let j = 0; j < v.length; j++) m = (m * 10 + (v.charCodeAt(j) - 48)) % 97;
   }
   return m === 1;

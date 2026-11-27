@@ -133,10 +133,10 @@ each of its references — its own `refs` and every comment's `refs`.
 
 ## When not to
 
-- Your own sub-agents and tasks → nothing to do: the Feedzy plugin already shows them by itself, as the view `agents`
-  on the Feed this conversation works on. Do not post that view yourself, and do not use the key `agents` for another
-  view — the two would overwrite each other. Same for the view `tete` (the tracking header's model, quota, skill and
-  running sub-agents).
+- Your own sub-agents and tasks → nothing to do: the Feedzy plugin already shows them by itself, as the view
+  `agents-<conversation>` (one per conversation; `agents` when the conversation has no id) on the Feed this conversation
+  works on. Do not post that view yourself, and do not use a key that starts with `agents` for another view — the plugin
+  would overwrite it. Same for the view `tete` (the tracking header's model, quota, skill and running sub-agents).
 - Prose (what you changed, why) → `feedzy_comment`.
 - Your own steps → `feedzy_plan`.
 - A question the human must answer → `feedzy_ask`.

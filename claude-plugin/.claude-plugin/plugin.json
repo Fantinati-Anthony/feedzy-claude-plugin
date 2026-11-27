@@ -1,6 +1,6 @@
 {
   "name": "feedzy",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Feedzy.ai pour Claude Code : apporte le serveur MCP de Feedzy (@feedzy/mcp par npx, en mode pont avec l'extension), relève le quota de ton abonnement Claude (5 h, 7 jours) dans un fichier local que l'extension Feedzy affiche au pied de son panneau, et le montre aussi dans la ligne de Claude Code, lance dans la conversation ouverte ce que tu envoies depuis l'extension (« Envoyer à Claude Code »), apprend à ton agent à montrer des vues vivantes (feedzy_view), montre tout seul les sous-agents et les tâches de la conversation sur le Feed qu'elle traite (et le modèle de chacun), et fournit trois sous-agents — research, build, review — pour donner à chaque étape d'un plan son modèle (Haiku, Sonnet, Opus par défaut). Le quota ne quitte pas ta machine ; la vue des agents part dans le Feed, chiffrée.",
   "author": {
     "name": "Feedzy.ai",
@@ -12,7 +12,7 @@
     "bridge_token": {
       "type": "string",
       "title": "Jeton du pont Feedzy",
-      "description": "Le jeton affiché dans l'extension Feedzy, Réglages → MCP (le même des deux côtés). Vide : FEEDZY_BRIDGE_TOKEN de ton environnement. Laisse-le vide en mode dossier.",
+      "description": "Le jeton du pont affiché dans l'extension Feedzy, Réglages › Claude Code et envoi › Brancher Claude Code (le même des deux côtés). Vide : FEEDZY_BRIDGE_TOKEN de ton environnement. Laisse-le vide en mode dossier.",
       "sensitive": true,
       "required": false
     },
@@ -25,7 +25,7 @@
     "recovery_phrase": {
       "type": "string",
       "title": "Phrase de récupération du dossier",
-      "description": "Seulement si ton dossier synchronisé est chiffré. Claude Code la range dans son magasin de secrets. Vide : FEEDZY_RECOVERY_PHRASE de ton environnement.",
+      "description": "Un dossier relié depuis l'extension est toujours chiffré : sans elle, ou avec une phrase fausse, les outils refusent. Claude Code la range dans son magasin de secrets. Vide : FEEDZY_RECOVERY_PHRASE de ton environnement.",
       "sensitive": true,
       "required": false
     }
