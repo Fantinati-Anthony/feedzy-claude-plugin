@@ -74,7 +74,7 @@ status}`. It shows in that space's queue in the Fil, in the order `after` gives.
 - `step` ties the sheet to a step of your `feedzy_plan`; `replaces` withdraws one of your earlier sheets.
 - To make the human choose between drawings or captures give each choice its `image` (the absolute path of a PNG, JPEG or WebP
   file of this computer, or its bytes in `data`, base64; the hosted relay takes `{ data, caption }` only, 2 MiB each): 6 per
-  sheet.
+  sheet. A `path` is read only from the folders the local server admits (see "Images" under `feedzy_comment` below).
 - Texts may cite a reference as `[#2.3]`. After posting, call `feedzy_await_answers` with the returned `fiche`.
 
 ## feedzy_await_answers
@@ -95,6 +95,10 @@ status}`. It shows in that space's queue in the Fil, in the order `after` gives.
 - **Images.** `images` is what you SHOW — captures, drawings, a before / after: up to 6 PNG, JPEG or WebP images (each an
   absolute file `path` of this computer or its bytes in `data`, base64; 2 MiB each, a short `caption` each), numbered like the
   human's captures. The hosted relay cannot read files: bytes in `data` only, `path` is refused.
+  The local server reads a `path` only under the folders it admits: your working folder and the project folder (never your
+  home folder itself, nor one of its parents), the system temp folder (and `CLAUDE_CODE_TMPDIR` when set), the images pasted
+  into Claude Code (`~/.claude/image-cache`, or under `CLAUDE_CONFIG_DIR`) and `~/.feedzy`. Any other file is refused: copy
+  the image into your working folder first, or send its bytes in `data`.
   Show here, never in an artifact, unless the human asks for one.
 
 ## Recommending a tool (`tools` on a report or a question, `tool` on a plan step)
@@ -149,7 +153,10 @@ status}`. It shows in that space's queue in the Fil, in the order `after` gives.
 ## feedzy_create_space
 
 - A space that already carries the name is refused; a code another space already has is refused (never guessed otherwise).
-  `context` may carry headings; add or change one section later with `feedzy_set_project_section`. `repos` are folder NAMES
+  `context` may carry headings. What you may change later with `feedzy_set_project_section`, and only that: a `##` section
+  YOU wrote (here or with that tool) that the human has not touched since — Feedzy marks and checks it. One the human
+  wrote, edited or wrote under is theirs: refused (`section_humaine`); ask them (`feedzy_ask`), never write a duplicate
+  under another title. `repos` are folder NAMES
   only, the last segment (`athezza-app`, not a path). The space has no artifact: it lives in the extension. A space that was
   deleted is never born again.
 - Folder mode: the space file, then the root and its context are written at once. Bridge mode: the space file is written and

@@ -1,6 +1,6 @@
 {
   "name": "feedzy",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "Feedzy.ai pour Claude Code : apporte le serveur MCP de Feedzy (@feedzy/mcp par npx, en mode pont avec l'extension), relève le quota de ton abonnement Claude (5 h, 7 jours) dans un fichier local que l'extension Feedzy affiche au pied de son panneau, et le montre aussi dans la ligne de Claude Code, lance dans la conversation ouverte ce que tu envoies depuis l'extension (« Envoyer à Claude Code »), apprend à ton agent à montrer des vues vivantes (feedzy_view), montre tout seul les sous-agents et les tâches de la conversation sur le Feed qu'elle traite (et le modèle de chacun), et fournit trois sous-agents — research, build, review — pour donner à chaque étape d'un plan son modèle (Haiku, Sonnet, Opus par défaut). Le quota ne quitte pas ta machine ; la vue des agents part dans le Feed, chiffrée.",
   "author": {
     "name": "Feedzy.ai",

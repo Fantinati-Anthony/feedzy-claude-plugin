@@ -52,7 +52,7 @@ async function main() {
   }
   // Le dossier privé d'où part npx : sans lui, npm remonterait vers un parent — on s'arrête plutôt que de lancer d'ailleurs.
   try {
-    mkdirSync(choix.dossier, { recursive: true });
+    mkdirSync(choix.dossier, { recursive: true, mode: 0o700 }); // audit 27/11 (piste 14) : ~/.feedzy à toi seul
     const paquetJson = join(choix.dossier, 'package.json');
     if (!existsSync(paquetJson))
       writeFileSync(
