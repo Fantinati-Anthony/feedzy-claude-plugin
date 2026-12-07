@@ -70,6 +70,8 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
  * ouvertes — un champ EXPLICITE du lancement, jamais une devinette du mod.
  * `reponse` (FZ-366) : le panneau veut la réponse du tour que ce texte ouvre (`attendu`, `noterFinDeTour`) — explicite lui
  * aussi : un « Envoyer à Claude Code » ordinaire ne laisse aucune réponse sur le disque.
+ * `discret` (Feed B, 5/12/2026) : un job de la conversation « Préparation » — PAS de toast « lancement reçu » (sinon un
+ * toast à chaque fin de frappe) ; le reste (relevé, accusé, soumission) est celui de tout lancement.
  */
 type Lancement = {
   id: string;
@@ -80,6 +82,7 @@ type Lancement = {
   ouverte?: boolean;
   titre?: string;
   reponse?: boolean;
+  discret?: boolean;
 };
 
 /**
@@ -130,7 +133,7 @@ function lancementsDe(brut: unknown): Lancement[] {
   const out: Lancement[] = [];
   for (const l of liste.slice(0, 20)) {
     if (!l || typeof l !== 'object') continue;
-    const { id, texte, at, modele, effort, ouverte, reponse } = l as Record<string, unknown>;
+    const { id, texte, at, modele, effort, ouverte, reponse, discret } = l as Record<string, unknown>;
     if (typeof id !== 'string' || !ID_LANCEMENT.test(id)) continue;
     if (typeof texte !== 'string' || !texte.trim() || texte.length > TEXTE_MAX) continue;
     if (typeof at !== 'number' || !Number.isFinite(at)) continue;
@@ -145,6 +148,7 @@ function lancementsDe(brut: unknown): Lancement[] {
       ...(typeof effort === 'string' && EFFORTS.includes(effort) && { effort }),
       ...(ouverte === true && { ouverte: true }),
       ...(reponse === true && { reponse: true }),
+      ...(discret === true && { discret: true }),
     });
   }
   return out;
@@ -1218,7 +1222,7 @@ async function relever($: EngineInterface): Promise<void> {
       // INSCRIT ENSUITE : relu au prochain relevé, il ne repartira pas — même si la soumission échoue (on le dit).
       releve.ids.push(l.id);
       await ecrireReleve($, dossier, conversation, releve, maintenant);
-      $.ui.toast('Feedzy.ai : lancement reçu de l’extension');
+      if (!l.discret) $.ui.toast('Feedzy.ai : lancement reçu de l’extension');
       // LE FIL (E3) : le moteur ne repasse pas ce texte par les crochets de ce plugin — il est noté ici, avant de partir.
       await noterLancement($, l.texte);
       // L'ACCUSÉ (② « trois états honnêtes ») : la soumission TENUE (`soumis`) ou refusée (`echec`), par id, écrite au

@@ -65,6 +65,8 @@ status}`. It shows in that space's queue in the Fil, in the order `after` gives.
 - `replies` (`{id, text, at}`, the 10 latest) are the human's additions after your plan: take them into account before the
   next step.
 - A step can cite a reference as `[#2.3]` (the number in its `libelle`): Feedzy shows its chip there.
+- Mark `who: "human"` on a step that is the human's (the test in the browser, say): when it is the first step not done,
+  the Feed is theirs and its card says "Your turn: <step>" before your report; `feedzy_status` says `waiting_for_you`.
 
 ## feedzy_ask
 
@@ -128,6 +130,10 @@ status}`. It shows in that space's queue in the Fil, in the order `after` gives.
   writes on a Feed — plan, comment, ask, resolve, a capture — links it; reading it does not; the human can link one by hand).
   The Feedzy plugin uses it to show your sub-agents and tasks (key `agents-<conversation>`, one per conversation; `agents`
   when the conversation has no id).
+- No Feed linked and no `id`: refused (`no_linked_feed`) — except `key: "avancement"`. That view goes on THIS conversation's
+  line in the human's Fil ("At work"), not on a Feed: the reply says `posted: "conversation"`. It lives in the bridge's memory
+  only (no history), is shown while the conversation works, and is gone 15 minutes after your last send — send it again
+  every 3 to 5 minutes. Bridge mode only: the folder mode still refuses.
 
 ## feedzy_propose_link
 

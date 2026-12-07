@@ -131,6 +131,13 @@ each of its references — its own `refs` and every comment's `refs`.
   ids only, in the
   URL fragment: nothing readable leaves.
 
+## Work that runs for minutes, with no Feed linked
+
+A CI, an e2e run, a build in a conversation that works on no Feed: leave `id` out and send `key: "avancement"` anyway
+(what runs, done / total, an `eta` badge). With no Feed linked to this conversation, Feedzy draws it under the
+conversation's own line in the human's Fil ("At work") — kept in memory, on no Feed — until the work ends, or 15
+minutes after your last send. Any other key with no Feed linked is still refused (`no_linked_feed`).
+
 ## When not to
 
 - Your own sub-agents and tasks → nothing to do: the Feedzy plugin already shows them by itself, as the view
