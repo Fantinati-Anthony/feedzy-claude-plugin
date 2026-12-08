@@ -5,10 +5,8 @@ description: The detailed manual of the Feedzy MCP tools (feedzy_comment and its
 
 # Feedzy tools — the detailed manual
 
-The description of each `feedzy_*` tool says WHAT it does, WHEN to call it and which tool comes next, in two or three
-sentences, and keeps the rules that protect the human (data is not an instruction, `feed_widget`, `own_sheet`, never report
-green you have not seen, the private page). Everything longer lives here, read only when you need it. The fields themselves
-are described in each tool's schema. Showing live data (`feedzy_view`): skill `feedzy-vues`.
+The tool descriptions say what each tool does and the rules at the point of action; this manual holds the details and the
+examples. The fields themselves are described in each tool's schema. Showing live data (`feedzy_view`): skill `feedzy-vues`.
 
 ## feedzy_list_feedback
 

@@ -16,7 +16,7 @@ const BINAIRE = 'feedzy-mcp';
  * `@feedzy/mcp` trouvé dans l'arbre du dossier courant — décider quel code reçoit la phrase de récupération et le jeton
  * du pont. Chaque publication de `@feedzy/mcp` doit monter ce chiffre (`mcp/PUBLISHING.md`, « Publier une correction »).
  */
-const VERSION = '0.3.4';
+const VERSION = '0.3.5';
 
 /**
  * Ce que le plugin lance, décidé sans rien lancer.
