@@ -28,6 +28,7 @@ import { suivreLeFeed } from './feed-lie';
 import { demarrerLeBandeau, suivreLeBandeau } from './bandeau';
 import { dossierPersonnel, joindre } from './chemins';
 import { suivreLeFil } from './fil';
+import { envoyerDepuisLeMenu } from './menu-feedzy';
 import { demarrerLesLancements, noterFinDeTour, refuserPendantLArret, suivreLesTours } from './lancer';
 import { proposerDOrganiser } from './organiser';
 import { rappelerLesVues } from './rappel-vues';
@@ -194,4 +195,8 @@ export const register: Register = (on) => {
   // L'AGENT PROPOSE D'ORGANISER, AU BON MOMENT (FZ-161) : des seuils mesurés sans IA ; à la fin d'une pièce, une ligne que le
   // modèle lit et qui lui dit la fiche à poser (`organiser.ts`).
   proposerDOrganiser(on);
+
+  // LE CLIC DROIT « ENVOYER À FEEDZY » (9/12/2026, l'app de bureau seule) : la sélection, le code ou le message cliqué part dans
+  // le Feed lié, ou dans un Feed neuf lié à la conversation (`menu-feedzy.ts`) — des crochets FILTRÉS, à eux.
+  envoyerDepuisLeMenu(on);
 };

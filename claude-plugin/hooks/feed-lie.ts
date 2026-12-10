@@ -233,6 +233,49 @@ export function titreDe(r: unknown): { id: string; titre: string; espace?: strin
   return null;
 }
 
+/**
+ * UN FEED NEUF, CRÉÉ D'ICI (le clic droit « Dans un nouveau Feed », `menu-feedzy.ts`, 9/12/2026) : le serveur l'a lié à la
+ * conversation (`lier(id, null)` dans `create`) — il devient le Feed lié que la bande et le menu connaissent. `titre` : celui qu'on
+ * lui a donné (les premiers mots de la pièce).
+ */
+export function retenirFeedNeuf(id: string, titre: string): void {
+  const i = texte(id);
+  if (!i) return;
+  const f = adopter(i);
+  const t = texte(titre);
+  if (t) f.titre = titreSur(t);
+}
+
+/**
+ * L'ID DU FEED LIÉ, lu dans la RÉPONSE d'un `feedzy_view` SANS `id` (9/12/2026) : le serveur y vise le Feed lié à cette
+ * conversation et rend `{ id, key, action, … }` (`mcp/src/bridge.js`, `view`). Seulement si la forme est SÛRE : un objet JSON
+ * dont `id` a la forme d'un id de Feed (`dem_…`, `mcp-…` : lettres, chiffres, `_`, `-`) ET `key` une chaîne ET `action` un des trois mots du serveur.
+ * La vue posée sur la ligne de la conversation (aucun Feed lié : `posted: 'conversation'`) n'a pas d'`id` : rien. Sinon : ''.
+ */
+export function idDeLaVue(r: unknown): string {
+  const q = r as { result?: { content?: unknown }; content?: unknown } | null | undefined;
+  const c = (q?.result?.content ?? q?.content) as { type?: string; text?: string }[] | undefined;
+  if (!Array.isArray(c) || c.length !== 1) return '';
+  const x = c[0];
+  if (!x || x.type !== 'text' || typeof x.text !== 'string') return '';
+  try {
+    const j = JSON.parse(x.text) as {
+      id?: unknown;
+      key?: unknown;
+      action?: unknown;
+      posted?: unknown;
+    } | null;
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return '';
+    if (j.posted === 'conversation') return '';
+    if (typeof j.key !== 'string' || !['created', 'updated', 'unchanged'].includes(String(j.action)))
+      return '';
+    const id = typeof j.id === 'string' ? j.id : '';
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{2,120}$/.test(id) ? id : '';
+  } catch {
+    return '';
+  }
+}
+
 export function suivreLeFeed(on: On): void {
   on('tool.call', { tool: /^mcp__.+__feedzy_get_feedback$/ }, async ($, e, next) => {
     const r = await next(e);
@@ -286,10 +329,15 @@ export function suivreLeFeed(on: On): void {
     try {
       if (r.deny !== undefined || r.isError) return r;
       const minutes = etaDe((e as { view?: unknown }).view);
-      if (minutes === null) return r;
-      const id = texte((e as { id?: unknown }).id);
+      const demande = texte((e as { id?: unknown }).id);
+      // sans `id` dans l'appel : le serveur a visé le Feed LIÉ — sa réponse le nomme (`idDeLaVue`, forme sûre seulement)
+      const id = demande || idDeLaVue(r);
+      if (minutes === null && (demande || !id)) return r;
+      // L'ID RÉSOLU, pas celui de l'appel (relecture du 9/12, n° 2) : la vue sans `id` d'un SOUS-AGENT nomme dans sa réponse le
+      // dernier Feed que le serveur l'a vu toucher — elle ne s'adopte que si c'est le Feed courant, jamais un autre.
       if (!duFilPrincipalOuDuCourant(e, id)) return r;
-      adopter(id).eta = { minutes, at: await $.clock.now() };
+      const f = adopter(id);
+      if (minutes !== null) f.eta = { minutes, at: await $.clock.now() };
     } catch {
       // ignore : sans temps lu, la bande se tait là-dessus
     }

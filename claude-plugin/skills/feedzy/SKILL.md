@@ -12,6 +12,7 @@ Tu parles à quelqu'un qui a installé le plugin Feedzy.ai, pas à quelqu'un qui
 2. **Propose le suivant.** Montre en quelques lignes (titre, une phrase de contexte) les Feeds trouvés et recommande-en
    UN, le plus ancien ou le plus urgent. Ne commence pas sans son accord, sauf s'il n'y en a qu'un et qu'il l'a demandé.
 3. **Travaille-le** : `feedzy_get_feedback`, puis `feedzy_plan` avant de commencer, `feedzy_comment` et `feedzy_resolve` à la fin.
+   Un Feed à chips élément : une fois corrigé, `feedzy_revoir` AVANT `feedzy_resolve` (« shipped ») ; poste la comparaison avec `feedzy_comment` (images légendées `#2 ✓` / `#2 ✗ pourquoi`, l'humain les voit en paires Avant | Après) ; un ✗ = pas livré.
 4. **La file est vide ?** Dis-le en une phrase ; propose `feedzy_list_feedback` sans filtre pour voir les autres Feeds.
 
 ## Si l'extension ne répond pas

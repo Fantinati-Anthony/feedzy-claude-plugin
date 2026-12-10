@@ -36,6 +36,7 @@ import type {
 } from 'claude-code';
 import { nomDuModele } from './agents';
 import { MOTS as MOTS_QUOTA, pourcent } from './ligne-quota';
+import { LOGO_FEEDZY_SVG, LOGO_PX } from './logo-feedzy';
 
 export const BLOCS = ['feed', 'toi', 'claude', 'machine', 'pilote'] as const;
 export type BlocId = (typeof BLOCS)[number];
@@ -92,9 +93,8 @@ export const PICTOS: Readonly<Record<string, { c: string; s: string }>> = {
     c: '⚙',
     s: '<path d="M12.51 7.1L14.56 7.28L14.56 8.72L12.51 8.9L11.82 10.56L13.15 12.13L12.13 13.15L10.56 11.82L8.9 12.51L8.72 14.56L7.28 14.56L7.1 12.51L5.44 11.82L3.87 13.15L2.85 12.13L4.18 10.56L3.49 8.9L1.44 8.72L1.44 7.28L3.49 7.1L4.18 5.44L2.85 3.87L3.87 2.85L5.44 4.18L7.1 3.49L7.28 1.44L8.72 1.44L8.9 3.49L10.56 4.18L12.13 2.85L13.15 3.87L11.82 5.44z"/><path d="M6.5 6.5h3v3h-3z"/>',
   },
-  // le lien « Ouvrir dans Feedzy » de la forme `deux` : le LOGO Feedzy (brand/feedzy-mark.svg : deux crochets, deux tirets et
-  // l'étincelle), au terminal et dans le lien le texte `[+]`. Le dessin attend qu'un `Svg` puisse être cliqué (aujourd'hui le
-  // moteur de VS Code le retire des enfants d'un `Link`) : le lien montre le caractère.
+  // le lien « Ouvrir dans Feedzy » de la forme `deux` AU TERMINAL : le texte `[+]` (le tracé : le logo au trait). Ailleurs, le VRAI
+  // logo (`logo-feedzy.ts`) collé au mot « Feedzy », qui est le lien : un `Svg` ne va ni dans un `Link` ni dans un `Button`.
   'ouvrir': {
     c: '[+]',
     s: '<path d="M6.1 3H4.5C3.1 3 2 4.1 2 5.5v5C2 11.9 3.1 13 4.5 13H6.1M9.9 3h1.6C12.9 3 14 4.1 14 5.5v5c0 1.4-1.1 2.5-2.5 2.5H9.9"/><path d="M4.4 8h.9M10.7 8h.9"/><path d="M8 6.3Q8.2 7.8 9.7 8Q8.2 8.2 8 9.7Q7.8 8.2 6.3 8Q7.8 7.8 8 6.3Z"/>',
@@ -2090,18 +2090,28 @@ export function dessinerDeux(
           ),
         ),
   );
-  // LES LIENS, deux PICTOS seuls (jamais un mot : « Réglages » = la roue dentée, « Ouvrir dans Feedzy » = le logo Feedzy, `[+]`),
-  // atténués, cliquables : un `Link` dont le libellé est le caractère du picto. Le dernier enfant de la GRILLE : au bout à droite
+  // LES LIENS : « Réglages » = la roue dentée seule (jamais le mot), « Ouvrir dans Feedzy » = le logo Feedzy et le mot « Feedzy »
+  // (au terminal : `[+]`), atténués, cliquables : un `Link` dont le libellé est le caractère, ou le mot. Le dernier enfant de la GRILLE : au bout à droite
   // de la dernière rangée quand elle a des cases vides (`k` : il en prend la place, `flexGrow: k` et `minWidth` en % de ces
   // `k` parts — les paires de cette rangée gardent la largeur des autres), sinon sur une rangée à eux (`flexGrow: 1`, calés à
-  // droite). Un `Svg` ne peut pas être cliqué (le moteur de VS Code le retire des enfants d'un `Link`) : les pictos sont donc les
-  // caractères, jamais un dessin muet à côté d'un lien. Les mots (`MOTS_BANDE`, sept langues) ne sont plus affichés.
+  // droite). Un `Svg` ne peut pas être cliqué : l'API des mods ne le laisse ni dans un `Button` (des chaînes et des `Text`
+  // seulement) ni dans un `Link` (le moteur de VS Code l'en retire). La roue dentée reste donc un caractère.
+  // « OUVRIR DANS FEEDZY » (9/12/2026, maquette validée) : sur le bureau, VS Code et le téléphone, le VRAI logo (`logo-feedzy.ts`,
+  // `brand/feedzy-mark.svg`, 16 px) COLLÉ au mot « Feedzy » — et c'est le MOT qui est le lien (même adresse) : le dessin, muet,
+  // est à côté. Au terminal (pas de `Svg`), le caractère `[+]`. Les mots longs (`MOTS_BANDE.ouvrir`) ne sont pas affichés.
   const lienPicto = (id: 'reglages' | 'ouvrir', href: string): Noeud =>
-    h(
-      Box,
-      { key: id + '-lien', flexDirection: 'row', flexWrap: 'nowrap', height: 1, flexShrink: 0 },
-      h(Text, { key: 'texte-' + id, dimColor: true, wrap: 'truncate-end' }, h(Link, { href, label: PICTOS[id]!.c })),
-    );
+    id === 'ouvrir' && !o.terminal && typeof Svg === 'function'
+      ? h(
+          Box,
+          { key: 'ouvrir-lien', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', height: 1, flexShrink: 0 },
+          h(Svg, { key: 'logo-feedzy', alt: 'Feedzy', width: LOGO_PX, height: LOGO_PX, source: LOGO_FEEDZY_SVG }),
+          h(Text, { key: 'texte-ouvrir', dimColor: true, wrap: 'truncate-end' }, h(Link, { href, label: 'Feedzy' })),
+        )
+      : h(
+          Box,
+          { key: id + '-lien', flexDirection: 'row', flexWrap: 'nowrap', height: 1, flexShrink: 0 },
+          h(Text, { key: 'texte-' + id, dimColor: true, wrap: 'truncate-end' }, h(Link, { href, label: PICTOS[id]!.c })),
+        );
   const vides = unites.length - paires.length;
   const liens = h(
     Box,

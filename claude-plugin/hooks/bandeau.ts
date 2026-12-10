@@ -110,6 +110,8 @@ let pont: boolean | null = null;
 /** La charge de la machine (`charge.json`, É4) : relue avec les autres fichiers ; à moitié écrite, celle d'avant reste. */
 let charge: Charge | null = null;
 let langue = 'en';
+/** La langue de la bande (celle du panneau, relue avec le résumé) : le clic droit « Envoyer à Feedzy » parle la même (`menu-feedzy.ts`). */
+export const langueDuBandeau = (): string => langue;
 let lu = '';
 let vu = '';
 let minuteur: { cancel: () => void } | null = null;
